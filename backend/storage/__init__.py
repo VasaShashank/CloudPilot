@@ -1,1 +1,0 @@
-# CloudPilot Cloud Storage module

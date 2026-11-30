@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <meta name="description" content="CloudPilot — Predictive Kubernetes Workflow Orchestrator">
+  <title>CloudPilot — Kubernetes Workflow Orchestrator</title>
+  <link rel="stylesheet" href="/static/css/dashboard.css?v=20261129">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dagre@0.8.5/dist/dagre.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.min.js"></script>
+</head>
+<body>
+
+  <!-- Top Navigation Bar (3-Zone Contract) -->
+  <header class="app-header">
+    <a href="/" class="brand-wordmark">CloudPilot</a>
+
+    <nav class="header-nav" aria-label="Primary">
+      <button class="nav-tab active" id="tabBtnOrchestrator" onclick="switchTab('orchestrator')">
+        Orchestrator
+      </button>
+      <button class="nav-tab" id="tabBtnEvaluation" onclick="switchTab('evaluation')">
+        Benchmark
+      </button>
+    </nav>
+
+    <div class="header-actions">
+      <div class="cluster-telemetry">
+        <span class="status-dot" id="clusterStatusDot"></span>
+        <span class="telemetry-key">Kubernetes</span>
+        <span class="telemetry-sep" aria-hidden="true">·</span>
+        <span id="clusterStatusLabel" role="status" aria-live="polite" class="telemetry-val">Checking…</span>
+      </div>
+      <button class="btn-icon" id="btnSoundToggle" title="Toggle Audio Feedback" onclick="toggleAudioFX()" aria-label="Toggle audio feedback">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Live Run Metrics Strip (Populated dynamically after workflow execution) -->
+  <section class="metrics-strip" aria-label="Workflow run metrics">
+    <div class="metric-cell">
+      <span class="metric-label">CPU Optimization</span>
+      <div class="metric-value-row">
+        <span class="metric-value" id="statCpuEff">—</span>
+        <span class="metric-meta" id="metaCpuEff">Awaiting run</span>
+      </div>
+    </div>
+
+    <div class="metric-cell">
+      <span class="metric-label">Memory Reduction</span>
+      <div class="metric-value-row">
+        <span class="metric-value" id="statMemSaved">—</span>
+        <span class="metric-meta" id="metaMemSaved">Awaiting run</span>
+      </div>
+    </div>
+
+    <div class="metric-cell">
+      <span class="metric-label">Mean Confidence</span>
+      <div class="metric-value-row">
+        <span class="metric-value" id="statConfidence">—</span>
+        <span class="metric-meta" id="metaConfidence">Awaiting run</span>
+      </div>
+    </div>
+
+    <div class="metric-cell">
+      <span class="metric-label">SLA Violation Rate</span>
+      <div class="metric-value-row">
+        <span class="metric-value" id="statSlaRate">—</span>
+        <span class="metric-meta" id="metaSlaRate">Awaiting run</span>
+      </div>
+    </div>
+
+    <div class="metric-cell">
+      <span class="metric-label">Projected Monthly Savings</span>
+      <div class="metric-value-row">
+        <span class="metric-value" id="statDollarSaved">—</span>
+        <span class="metric-meta" id="metaDollarSaved">Awaiting run</span>
+      </div>
+    </div>
+
+    <div class="metric-cell">
+      <span class="metric-label">Carbon Reduction</span>
+      <div class="metric-value-row">
+        <span class="metric-value" id="statCarbonSaved">—</span>
+        <span class="metric-meta" id="badgeCarbonGrams">Awaiting run</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <main class="main-content">
+
+    <!-- PANE 1: LIVE ORCHESTRATOR -->
+    <div class="tab-pane active" id="paneOrchestrator">
+      <div class="orchestrator-grid">
+
+        <!-- LEFT SIDEBAR: Workflow Configuration & Submissions -->
+        <aside class="panel-column">
+          <div class="panel-header">
+            <h2>Workflow Configuration</h2>
+          </div>
+
+          <div class="panel-body">
+            <!-- Inline Validation / Error Banner -->
+            <div id="cockpitNotice" class="inline-notice" style="display:none;" role="alert"></div>
+
+            <!-- Template Selector -->
+            <div class="form-group">
+              <label class="form-label" for="templateSelect">
+                <span>Pipeline Template</span>
+              </label>
+              <select class="form-select" id="templateSelect" onchange="onTemplateChange()">
+                <option value="genomic_pipeline">5-Stage Genomic Pipeline (bcftools)</option>
+                <option value="linear">Linear 4-Stage Chain</option>
+                <option value="parallel">Parallel Diamond Pipeline</option>
+                <option value="spreadsheet">Import Excel / CSV Sample Sheet</option>
+                <option value="custom">Custom YAML Manifest</option>
+              </select>
+            </div>
+
+            <!-- Genomic Workload Parameter Matrix -->
+            <div class="form-group" id="workloadPresetGroup">
+              <label class="form-label" for="workloadSelect">
+                <span>Genomic Workload Slice</span>
+                <span id="genomicScopeTag" class="form-meta">Loading…</span>
+              </label>
+              <select class="form-select" id="workloadSelect" onchange="onWorkloadChange()">
+                <option value="">Loading workloads…</option>
+              </select>
+            </div>
+
+            <!-- SLA Deadline -->
+            <div class="form-group">
+              <label class="form-label" for="slaInput">
+                <span>SLA Deadline (Seconds)</span>
+                <span class="form-meta">Optional</span>
+              </label>
+              <input type="number" class="form-input" id="slaInput" placeholder="e.g. 60" min="1">
+            </div>
+
+            <!-- Sample Sheet Ingestion Section -->
+            <div class="section-block" id="sampleSheetPanel">
+              <div class="section-block-header">
+                <span class="section-title">Sample Sheet Import</span>
+                <span class="section-meta">.xlsx / .csv</span>
+              </div>
+              <p class="section-desc">
+                Upload a clinical genomic sample sheet to generate and register a DAG workflow.
+              </p>
+
+              <div class="btn-row">
+                <button type="button" class="btn-secondary" onclick="downloadSampleSheet('xlsx')">
+                  Template (.xlsx)
+                </button>
+                <button type="button" class="btn-secondary" onclick="downloadSampleSheet('csv')">
+                  Template (.csv)
+                </button>
+              </div>
+
+              <input type="file" id="spreadsheetFileInput" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleSpreadsheetUpload(event)">
+              <button type="button" class="btn-secondary btn-full" id="btnUploadSpreadsheet" onclick="document.getElementById('spreadsheetFileInput').click()">
+                Upload Sample Sheet
+              </button>
+
+              <div id="spreadsheetStatusBanner" class="inline-notice" style="display:none;"></div>
+            </div>
+
+            <!-- YAML Manifest Editor -->
+            <div class="form-group">
+              <div class="yaml-editor-wrapper">
+                <div class="yaml-editor-header">
+                  <span class="yaml-filename">workflow.manifest.yaml</span>
+                  <button type="button" class="btn-text" onclick="resetYaml()">Reset</button>
+                </div>
+                <textarea class="yaml-textarea" id="yamlEditor" spellcheck="false" aria-label="Workflow YAML manifest"></textarea>
+              </div>
+            </div>
+
+            <!-- Primary Submit & Run Action -->
+            <button type="button" class="btn-primary" id="btnSubmit" onclick="submitWorkflow()">
+              Run Workflow
+            </button>
+
+            <!-- Fault Injection Section -->
+            <div class="section-block">
+              <div class="section-block-header">
+                <span class="section-title">Fault Injection</span>
+                <span class="section-meta">Resilience test</span>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-danger-outline" onclick="injectChaosFault('spot_preemption')">
+                  Spot Preemption
+                </button>
+                <button type="button" class="btn-danger-outline" onclick="injectChaosFault('oom_spike')">
+                  OOMKill Surge
+                </button>
+              </div>
+              <div id="chaosStatusBanner" class="inline-notice success" style="display:none;"></div>
+            </div>
+
+            <!-- Cluster Nodes -->
+            <div class="section-block">
+              <div class="section-block-header">
+                <span class="section-title">Cluster Nodes</span>
+                <span id="clusterNodesCount" class="section-meta">Loading…</span>
+              </div>
+              <div id="clusterNodesInventory" class="node-inventory">Querying cluster API…</div>
+              <div class="section-footnote">Pod requests by node instance type.</div>
+            </div>
+
+            <!-- Workflow Run History -->
+            <div class="form-group">
+              <div class="section-block-header">
+                <span class="section-title">Run History</span>
+                <button type="button" class="btn-text" onclick="fetchWorkflows()">Sync</button>
+              </div>
+              <div class="history-list" id="workflowsList">
+                <div class="empty-inline">No workflow runs recorded.</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- CENTER CANVAS: Cytoscape DAG Graph -->
+        <section class="graph-column" aria-label="Workflow DAG topology">
+          <div class="graph-toolbar">
+            <button type="button" class="dock-btn" onclick="fitGraph()">Fit View</button>
+            <button type="button" class="dock-btn" onclick="relayoutGraph()">Auto-Align</button>
+            <button type="button" class="dock-btn accent" id="btnRunWorkflow" onclick="runCurrentWorkflow()" style="display:none;">Run DAG</button>
+            <button type="button" class="dock-btn" id="btnPollToggle" onclick="togglePolling()">Live Sync (2s)</button>
+          </div>
+
+          <div class="graph-overlay-status">
+            <span id="currentWfBadge" class="status-tag state-pending">Idle</span>
+            <span id="currentWfName" class="graph-wf-name"></span>
+          </div>
+
+          <div id="cy" class="graph-container"></div>
+
+          <div id="graphEmptyOverlay" class="graph-empty-overlay">
+            <p class="graph-empty-title">No active workflow</p>
+            <p class="graph-empty-desc">Select a template or upload a sample sheet, then click Run Workflow to execute and profile stages.</p>
+          </div>
+
+          <div class="graph-legend">
+            <div class="legend-item"><span class="legend-dot pending"></span>Pending</div>
+            <div class="legend-item"><span class="legend-dot running"></span>Running</div>
+            <div class="legend-item"><span class="legend-dot completed"></span>Completed</div>
+            <div class="legend-item"><span class="legend-dot failed"></span>Failed</div>
+          </div>
+        </section>
+
+        <!-- RIGHT SIDEBAR: Stage Inspector -->
+        <aside class="panel-column right">
+          <div class="panel-header">
+            <h2>Stage Inspector</h2>
+            <span id="selectedStageBadge" class="status-tag state-pending" style="display:none;">Pending</span>
+          </div>
+
+          <div class="panel-body" id="inspectorBody">
+            <div id="inspectorEmptyState" class="empty-state">
+              <h3>No Stage Selected</h3>
+              <p>Run a workflow and select any node in the graph to inspect predictions, resource decisions, actual metrics, and container logs.</p>
+            </div>
+
+            <div id="inspectorDetails" class="inspector-details" style="display:none;">
+              <!-- Stage Summary -->
+              <div class="inspector-card">
+                <div class="card-title">
+                  <span id="inspStageId" class="mono-strong">—</span>
+                  <span id="inspStageType" class="card-meta">—</span>
+                </div>
+                <div class="inspector-subrow">
+                  <span>Job <code id="inspJobName">—</code></span>
+                  <span>Duration <strong id="inspDuration">—</strong></span>
+                </div>
+              </div>
+
+              <!-- Failure Alert Card -->
+              <div class="alert-failed-card" id="inspAlertFailedCard" style="display:none;">
+                <div class="alert-failed-header">Stage Failure Detected</div>
+                <div class="alert-failed-msg" id="inspErrorMsg"></div>
+                <div class="alert-fallback-rec">
+                  Fallback allocation (2000m CPU / 2048Mi RAM / 4 threads) prepared for recovery.
+                </div>
+                <button type="button" class="btn-danger" onclick="retryStageWithFallback()">
+                  Apply Safe-Fallback &amp; Retry Stage
+                </button>
+                <div id="inspFallbackNotice" class="inline-notice success" style="display:none;"></div>
+              </div>
+
+              <!-- Predicted Resources -->
+              <div class="inspector-card">
+                <div class="card-title">
+                  <span>Predicted Requirements</span>
+                  <span id="inspShiftBadge" class="card-meta">—</span>
+                </div>
+
+                <div class="metrics-matrix">
+                  <div class="matrix-item">
+                    <span class="matrix-label">Predicted Runtime</span>
+                    <span class="matrix-val" id="inspPredRuntime">—</span>
+                  </div>
+                  <div class="matrix-item">
+                    <span class="matrix-label">Predicted CPU</span>
+                    <span class="matrix-val" id="inspPredCpu">—</span>
+                  </div>
+                  <div class="matrix-item">
+                    <span class="matrix-label">Predicted Memory</span>
+                    <span class="matrix-val" id="inspPredMem">—</span>
+                  </div>
+                  <div class="matrix-item">
+                    <span class="matrix-label">Recommended Threads</span>
+                    <span class="matrix-val" id="inspPredWorkers">—</span>
+                  </div>
+                </div>
+
+                <div class="confidence-box">
+                  <div class="confidence-header">
+                    <span class="matrix-label">Model Certainty</span>
+                    <strong id="inspConfidenceVal" class="mono-val">—</strong>
+                  </div>
+                  <div class="confidence-track">
+                    <div class="confidence-progress" id="inspConfidenceBar" style="width: 0%;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Decision Engine Allocation -->
+              <div class="inspector-card">
+                <div class="card-title">
+                  <span>Allocated Resources</span>
+                  <span id="inspTierBadge" class="card-meta">—</span>
+                </div>
+
+                <div class="metrics-matrix">
+                  <div class="matrix-item">
+                    <span class="matrix-label">CPU Request</span>
+                    <span class="matrix-val" id="inspAllocCpu">—</span>
+                  </div>
+                  <div class="matrix-item">
+                    <span class="matrix-label">Memory Request</span>
+                    <span class="matrix-val" id="inspAllocMem">—</span>
+                  </div>
+                  <div class="matrix-item">
+                    <span class="matrix-label">Memory Limit</span>
+                    <span class="matrix-val" id="inspAllocLimit">—</span>
+                  </div>
+                  <div class="matrix-item">
+                    <span class="matrix-label">Worker Threads</span>
+                    <span class="matrix-val" id="inspAllocWorkers">—</span>
+                  </div>
+                </div>
+
+                <div class="headroom-visual-container">
+                  <div class="headroom-labels">
+                    <span>Memory Headroom Breakdown</span>
+                    <span id="inspHeadroomLabel">—</span>
+                  </div>
+                  <div class="headroom-bar-stack">
+                    <div class="headroom-base" id="headroomBaseBar" style="width:0%;"></div>
+                    <div class="headroom-margin" id="headroomMarginBar" style="width:0%;"></div>
+                    <div class="headroom-limit" id="headroomLimitBar" style="width:0%;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Actual Measured Telemetry -->
+              <div class="inspector-card" id="cardActualTelemetry">
+                <div class="card-title">
+                  <span>Actual Measured Telemetry</span>
+                </div>
+                <div class="metrics-matrix">
+                  <div class="matrix-item">
+                    <span class="matrix-label">Measured CPU</span>
+                    <span class="matrix-val" id="inspActualCpu">—</span>
+                  </div>
+                  <div class="matrix-item">
+                    <span class="matrix-label">Peak Memory</span>
+                    <span class="matrix-val" id="inspActualMem">—</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Container Logs -->
+              <div class="terminal-window">
+                <div class="terminal-header">
+                  <span>Container Logs</span>
+                  <button type="button" class="btn-text" onclick="refreshLogs()">Refresh</button>
+                </div>
+                <div class="terminal-body" id="inspLogs">No logs available. Run a workflow to inspect stage output.</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+      </div>
+    </div>
+
+    <!-- PANE 2: EMPIRICAL BENCHMARK -->
+    <div class="tab-pane" id="paneEvaluation">
+      <div class="evaluation-pane">
+
+        <div class="eval-hero-banner">
+          <div class="eval-hero-text">
+            <h2>3-Way Empirical Benchmark</h2>
+            <p id="evalHeroDesc">Run the benchmark suite to evaluate predictive allocation against static provisioning and unmanaged Kubernetes across the execution dataset.</p>
+          </div>
+          <button type="button" class="btn-primary" id="btnRunBenchmark" onclick="triggerEvaluation()">
+            Run Benchmark Suite
+          </button>
+        </div>
+
+        <div id="evalErrorBanner" class="inline-notice error" style="display:none;"></div>
+
+        <div class="benchmark-cards-grid">
+          <!-- Static Baseline -->
+          <div class="bench-card">
+            <div class="bench-header">
+              <div>
+                <div class="bench-title">Static Allocation</div>
+                <div class="bench-desc">Fixed 1000m CPU and 1024Mi RAM per stage</div>
+              </div>
+              <span class="card-meta">Baseline 1</span>
+            </div>
+            <div class="metrics-matrix">
+              <div class="matrix-item">
+                <span class="matrix-label">Allocated CPU</span>
+                <span class="matrix-val" id="evalStaticCpu">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">CPU Waste Ratio</span>
+                <span class="matrix-val status-warn" id="evalStaticCpuWaste">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">Allocated RAM</span>
+                <span class="matrix-val" id="evalStaticMem">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">RAM Waste Ratio</span>
+                <span class="matrix-val status-warn" id="evalStaticMemWaste">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Unmanaged K8s -->
+          <div class="bench-card">
+            <div class="bench-header">
+              <div>
+                <div class="bench-title">Unmanaged Kubernetes</div>
+                <div class="bench-desc">Burstable pods without resource requests or limits</div>
+              </div>
+              <span class="card-meta">Baseline 2</span>
+            </div>
+            <div class="metrics-matrix">
+              <div class="matrix-item">
+                <span class="matrix-label">Burstable Host CPU</span>
+                <span class="matrix-val" id="evalUnmanagedCpu">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">Contention Risk</span>
+                <span class="matrix-val" id="evalUnmanagedRisk">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">Burstable Host RAM</span>
+                <span class="matrix-val" id="evalUnmanagedMem">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">OOM Eviction Risk</span>
+                <span class="matrix-val" id="evalUnmanagedOom">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- CloudPilot Predictive -->
+          <div class="bench-card highlight">
+            <div class="bench-header">
+              <div>
+                <div class="bench-title">CloudPilot Predictive</div>
+                <div class="bench-desc">ML sizing with confidence headroom and SLA control</div>
+              </div>
+              <span class="card-meta">Adaptive</span>
+            </div>
+            <div class="metrics-matrix">
+              <div class="matrix-item">
+                <span class="matrix-label">CPU Saved vs Static</span>
+                <span class="matrix-val status-good" id="evalCpCpuReduction">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">RAM Saved vs Static</span>
+                <span class="matrix-val status-good" id="evalCpMemReduction">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">SLA Violations</span>
+                <span class="matrix-val" id="evalCpSlaBreaches">—</span>
+              </div>
+              <div class="matrix-item">
+                <span class="matrix-label">Mean Confidence</span>
+                <span class="matrix-val" id="evalCpMeanConf">—</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sample Production Stages Comparison Matrix Table -->
+        <div class="eval-table-wrapper">
+          <div class="eval-table-header">
+            <h3>Stage Sizing Comparison</h3>
+            <span id="evalRecordsCount" class="card-meta">Not run yet</span>
+          </div>
+          <div class="eval-table-scroll">
+            <table class="eval-table">
+              <thead>
+                <tr>
+                  <th>Stage Type</th>
+                  <th>Scope</th>
+                  <th class="num">Actual CPU</th>
+                  <th class="num">Static CPU</th>
+                  <th class="num">CloudPilot CPU</th>
+                  <th class="num">Actual RAM</th>
+                  <th class="num">Static RAM</th>
+                  <th class="num">CloudPilot RAM</th>
+                  <th>Tier</th>
+                  <th class="num">Confidence</th>
+                </tr>
+              </thead>
+              <tbody id="evalSampleTableBody">
+                <tr>
+                  <td colspan="10" class="table-empty-cell">Click Run Benchmark Suite above to compute live dataset comparisons.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <script src="/static/js/dashboard.js?v=20261129"></script>
+</body>
+</html>

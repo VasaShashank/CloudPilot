@@ -1,1 +1,0 @@
-# CloudPilot FinOps module
